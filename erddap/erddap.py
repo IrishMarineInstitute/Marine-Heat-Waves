@@ -24,7 +24,10 @@ def erddap():
 
     if not os.path.isdir('/data/csv/'):
         os.mkdir('/data/csv')
-        
+
+    if not os.path.isdir('/data/netcdf/'):
+        os.mkdir('/data/netcdf')
+
     for i in M:
         logger.info(f'{now()} Downloading {i}')
         f = root + i + suffix + idate
