@@ -1,9 +1,15 @@
 import logging
+
 def set_logger():
     logger = logging.getLogger(__name__)
-    logging.basicConfig(filename='/log/app.log', 
-                        format='%(message)s',
-                        level=logging.INFO)
+
+    logging.basicConfig(
+            filename='/log/app.log', 
+            filemode='w',
+            format='%(message)s',
+            level=logging.INFO
+    )
+
     return logger
 
 from datetime import datetime
