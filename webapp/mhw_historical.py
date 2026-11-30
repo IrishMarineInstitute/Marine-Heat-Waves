@@ -330,7 +330,7 @@ def mhw_historical(lon, lat, display_mhw, display_cs, buoy):
             # Read buoy seawater temperature
             insitu = nc.variables[varname][:]
             # Mask missing values
-            insitu[insitu < 0] = np.nan
+            insitu[insitu <= 0] = np.nan
 
         ''' Divide buoy data by years '''
         # Get the year from each time in buoy series
