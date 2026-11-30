@@ -19,7 +19,7 @@ def MarineHeatWaves(clm):
         SST_j = SST[j, :, :]
         
         # Get day of year of selected date
-        DOY = T.timetuple().tm_yday
+        DOY = min(T.timetuple().tm_yday, 365) # ... to prevent index error on 31-Dec of leap year
         
         # Find time index in climatology
         i = np.where(time_c == DOY)[0][0]

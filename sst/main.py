@@ -53,8 +53,9 @@ def main():
     # Create SST figure
     logger.info(f'{now()} CREATING SEA SURFACE TEMPERATURE FIGURE...')
     colorscale = 'Portland'
-    tickvals = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
-    contours=dict(start=5, end=20, size=1)
+    tickvals = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    contours=dict(start=8, end=20, size=1)
+
     try:
         sst = Slider(lon, lat, time, SST, (x_coast, y_coast), (x_buoy, y_buoy),
             (x_bathy, y_bathy), colorscale, tickvals, contours)
