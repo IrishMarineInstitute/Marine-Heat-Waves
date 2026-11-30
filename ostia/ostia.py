@@ -15,7 +15,6 @@ def OSTIA(config, idate):
     # OSTIA associated product and service ID's
     copernicus_dataset = config['dataset-id']
 
-
     # Set local directory to download NetCDF files to 
     path = '/tmp/'     
 
