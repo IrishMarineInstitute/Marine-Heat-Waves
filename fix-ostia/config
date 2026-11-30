@@ -1,0 +1,8 @@
+sst-database /data/netcdf/OSTIA-UNLIMITED.nc
+w -24.975
+e -5
+s 46.025
+n 58  
+USERNAME ******** 
+PASSWORD ********
+dataset-id METOFFICE-GLO-SST-L4-NRT-OBS-SST-V2
