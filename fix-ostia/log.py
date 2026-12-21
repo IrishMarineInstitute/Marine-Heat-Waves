@@ -7,7 +7,8 @@ def set_logger():
             filename='/log/app.log', 
             filemode='w',
             format='%(message)s',
-            level=logging.INFO
+            level=logging.INFO,
+            force=True
     )
 
     return logger

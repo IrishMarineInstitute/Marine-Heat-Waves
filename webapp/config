@@ -1,4 +1,0 @@
-sstnc /data/netcdf/OSTIA-UNLIMITED.nc
-climnc /data/netcdf/OSTIA-Climatology.nc
-min_y 5 
-max_y 25

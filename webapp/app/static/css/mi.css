@@ -1,0 +1,62 @@
+@font-face {
+	font-family: SofiaProLight;
+	src: url("../fonts/SofiaProLight.otf") format("opentype");
+    }
+
+
+.sst-controls{
+	display:flex;
+	align-items:center;
+	gap:12px;
+}
+
+#submit-historical {
+	margin: 0;
+	vertical-align: middle;
+}
+
+/* SST mobile only */
+
+@media (max-width:768px){
+
+    .sst-form{
+        width:100%;
+    }
+
+    .sst-label{
+        display:block;
+        font-family:SofiaProLight;
+        margin-bottom:10px;
+        font-size:15px;
+    }
+
+    .sst-controls{
+        display:flex;
+        flex-direction:column;
+        align-items:stretch;
+        gap:10px;
+    }
+
+    .sst-note{
+        display:block;
+        margin-top:10px;
+        font-size:13px;
+        color:#666;
+    }
+
+    #start{
+        width:100% !important;
+        font-size:16px !important;
+    }
+
+    #submit-historical{
+        width:100% !important;
+        margin:0 !important;
+        font-size:16px !important;
+    }
+
+    .images-grid {
+	display: flex;
+	flex-direction: column;
+    }
+}

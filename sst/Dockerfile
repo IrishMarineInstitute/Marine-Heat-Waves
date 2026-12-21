@@ -12,7 +12,6 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY [ "*.pkl" , "/root/" ]
-COPY config .
 
 COPY crontab /etc/cron.d/crontab
 RUN chmod 0644 /etc/cron.d/crontab
@@ -22,4 +21,6 @@ COPY [ "*.py" , "/root/" ]
 
 RUN echo $PYTHONPATH
 
-CMD ["cron", "-f"]
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+CMD ["/entrypoint.sh"]

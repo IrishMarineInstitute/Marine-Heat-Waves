@@ -1,6 +1,8 @@
 #!/bin/bash
-app="ostia.hobday"
+app="marine.heatwaves"
 docker build -t ${app} .
-docker run -d -p 80:80 \
+docker run -d -p 8001:80 \
+	--restart unless-stopped \
 	--name=${app} \
-	-v $PWD:/app ${app}
+	-v $(pwd)/../data:/data:ro \
+       	${app}

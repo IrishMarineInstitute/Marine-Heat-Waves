@@ -1,25 +1,27 @@
 from netCDF4 import Dataset, num2date
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 import plotly.graph_objects as go
+from mhw import detect
 import plotly
 import numpy as np
 import json
 import glob
 import os
 
-def configuration():
-    ''' Read secrets (configuration) file '''
-    config = {}
-    with open('config', 'r') as f:
-        for line in f:
-            if line[0] == '!': continue
-            key, val = line.split()[0:2]
-            # Save as environment variable
-            config[key] = val
-    return config
+from pathlib import Path
+import pandas as pd
 
-def datenum2datetime(datenum):
-    return np.array([datetime.fromordinal(int(i)) + timedelta(days=i%1) for i in datenum])
+config = {
+        "dataset_file": os.environ["DATASET_NC"],
+        "climatology_file": os.environ["CLIMATOLOGY_NC"],
+        "color_range": json.loads(os.environ["COLOR_RANGE"]),
+        "coastline_file": os.environ["COASTLINE_FILE"],
+        "bathymetry_file": os.environ["BATHYMETRY_FILE"],
+        "longitude_markers": json.loads(os.environ["LONGITUDE_MARKERS"]),
+        "latitude_markers": json.loads(os.environ["LATITUDE_MARKERS"]),
+        "name_markers": json.loads(os.environ["NAME_MARKERS"]),
+        "yaxis_range": json.loads(os.environ["YAXIS_RANGE"]),
+    }
 
 def plot_mhw(longitude, latitude, time, SST, years, climatology, PCT10, PCT90, min_y, max_y,
         idates=None, edates=None, idatesCold=None, edatesCold=None, buoy=None):
@@ -31,6 +33,8 @@ def plot_mhw(longitude, latitude, time, SST, years, climatology, PCT10, PCT90, m
     if buoy is not None:
         buoyY, timeByYear, insitu, buoyname = buoy
         for year, t, temp in zip(buoyY, timeByYear, insitu):
+            temp[temp > max_y] = np.nan # Mask abnormal values
+            temp[temp < min_y] = np.nan # Mask abnormal values
             visible = [True if year == buoyY[-1] else False][0]
             fig.add_trace(go.Scatter(
                           name=f'Buoy {year}', showlegend=True, visible=visible,
@@ -40,21 +44,22 @@ def plot_mhw(longitude, latitude, time, SST, years, climatology, PCT10, PCT90, m
     else:
         buoyname = ''
    
-    for year, sst in zip(years, SST):
-        # Plot SST (gray, always seen regardless of the slider position)
-        fig.add_trace(go.Scatter(
-                      name=str(year), hoverinfo="none",
-                      mode="lines", x=time, y=sst, showlegend=False,
-                      line=dict(width=0.5, color='#808080')
-                  ))        
-         
-        visible = [True if year == years[-1] else False][0]
-        # Plot SST (black, only one per year, updates depending on the slider)
-        fig.add_trace(go.Scatter(
-                      name=f'Year {year}', showlegend=True, visible=visible,
-                      mode="lines", x=time, y=sst,
-                      line=dict(width=1.5, color='#000000')
-                  ))
+    if SST:
+        for year, sst in zip(years, SST):
+            # Plot SST (gray, always seen regardless of the slider position)
+            fig.add_trace(go.Scatter(
+                          name=str(year), hoverinfo="none",
+                          mode="lines", x=time, y=sst, showlegend=False,
+                          line=dict(width=0.5, color='#808080')
+                      ))        
+             
+            visible = [True if year == years[-1] else False][0]
+            # Plot SST (black, only one per year, updates depending on the slider)
+            fig.add_trace(go.Scatter(
+                          name=f'Satellite {year}', showlegend=True, visible=visible,
+                          mode="lines", x=time, y=sst,
+                          line=dict(width=1.5, color='#000000')
+                      ))
     
     # Plot seasonal cycle
     fig.add_trace(go.Scatter(
@@ -174,7 +179,7 @@ def plot_mhw(longitude, latitude, time, SST, years, climatology, PCT10, PCT90, m
             name = trace.name
             if name.startswith('B') and int(name[-4::]) != i:
                 step['args'][1][j] = False
-            if name.startswith('Y') and int(name[-4::]) != i:
+            if name.startswith('S') and int(name[-4::]) != i:
                 step['args'][1][j] = False
             if name.startswith('MHW-') and int(name[4:8]) != i:
                 step['args'][1][j] = False
@@ -252,104 +257,105 @@ def mhw2csv(lon, lat, T0, T1, D, I, categ, mode='hot'):
         f.write('Event ID,start,end,duration (days),intensity (ºC),category\n')
         # Write data line by line
         for j, (t0, t1, d, i, c) in enumerate(zip(T0, T1, D, I, categ)):
-            f.write(f'%03d,%s,%s,%d,%.2f,%d\n' % (j, t0, t1, d, i, c))
+            f.write(f'%03d,%s,%s,%d,%.2f,%s\n' % (j, t0, t1, int(d), i, c))
 
     return filename
 
-def process_extreme_events(file, lonGrid, latGrid, mode='hot'):
-    ''' Process extreme events from Hobday container '''
+def process_extreme_events(time, sst, lonGrid, latGrid, mode='hot'):
+    ''' Detect extreme events '''
     
-    one = np.array([1])
-    
-    with Dataset(file, 'r') as nc:
-        
-        # Read longitude
-        lon = nc.variables['longitude'][:]        
-        # Read latitude
-        lat = nc.variables['latitude'][:]        
-        # Read start times
-        t0 = nc.variables['idate'][:]        
-        # Read end times
-        t1 = nc.variables['edate'][:]
-        # Read duration
-        duration = nc.variables['duration'][:]
-        # Read intensity
-        intensity = nc.variables['intensity'][:]
-        # Read category
-        categ = nc.variables['category'][:]
-        
-    # Get indexes of events occurring at the selected site
-    I = np.where( np.logical_and(
-        abs(lon - lonGrid) < 0.005,
-        abs(lat - latGrid) < 0.005 ) ) [0]
-    
-    if not np.array_equal(one, np.unique(I[1::] - I[0:-1])):
-        raise RuntimeError('Point is on land')
-        
-    # Subset
-    t0, t1 = t0[I], t1[I]
-    duration = duration[I]
-    intensity = intensity[I]
-    categ = categ[I]
+    # Convert dates to ordinal times
+    t = np.asarray([date(i.year, i.month, i.day).toordinal() for i in time])
+
+    # Return extreme events
+    if mode == 'hot':
+        MHW, _ = detect(t, sst, climatologyPeriod=[1993, 2022], coldSpells=False)
+
+    elif mode == 'cold':
+        MHW, _ = detect(t, sst, climatologyPeriod=[1993, 2022], coldSpells=True)
+
+    # Get starting dates of events
+    t0, t1, intensity, duration, categ = MHW.get('time_start'), \
+            MHW.get('time_end'), MHW.get('intensity_max'), \
+            MHW.get('duration'), MHW.get('category')
+
+    t0 = np.array([datetime.fromordinal(i) for i in t0])
+    t1 = np.array([datetime.fromordinal(i) for i in t1])
 
     # Convert datetimes to strings
-    t0 = [datetime.fromtimestamp(i).strftime('%Y-%m-%d') for i in t0]
-    t1 = [datetime.fromtimestamp(i).strftime('%Y-%m-%d') for i in t1]
+    t0 = [i.strftime('%Y-%m-%d') for i in t0]
+    t1 = [i.strftime('%Y-%m-%d') for i in t1]
     
-    # Write CSV of marine heat waves
     if mode == 'hot':
+        # Write CSV of marine heat waves
         csvfile = mhw2csv(lonGrid, latGrid, t0, t1, duration, intensity, categ)
     elif mode == 'cold':
+        # Write CSV of cold spells
         csvfile = mhw2csv(lonGrid, latGrid, t0, t1, 
                 duration, intensity, categ, mode='cold')
 
     return t0, t1, csvfile
 
-def mhw_historical(lon, lat, display_mhw, display_cs, buoy):
+def historical(lon, lat, display_mhw, display_cs, buoy):
 
-    cleancsv()
+    cleancsv() # Remove .csv files accumulating over hundreds of requests
     
-    ''' Read configuration options '''
-    config = configuration()
-    
-    ''' Read buoy series, if needed '''
+    # Set paths to temperature data
+    data_dir = Path("/data/netcdf")
+    csv_dir  = Path("/data/csv")
+    clim_dir = Path("/data/climatology")
+
+    ###################################################################
+    #                                                                 #
+    #                       IN-SITU DATA                              #
+    #                                                                 #
+    ###################################################################
     buoydata, csvinsitu = None, None
-    if buoy:
-        ncname, varname = buoy
-        # Set buoy name
-        buoyname = ncname.replace('-', ' ')
-        # Set CSV file name
-        csvinsitu = f'/data/csv/{ncname}.csv'
+    if buoy:                              # IN-SITU data selected on the map
+        lonGrid, latGrid, buoyName = buoy  
+        hyphenName = buoyName.replace(' ', '-') # For buoys with whitespaces in the name
+        # Set CSV file name  
+        csvinsitu = csv_dir / f'{hyphenName}.csv'
         # Set NetCDF full path
-        ncname = f'/data/netcdf/{ncname}.nc'
+        ncname = data_dir / f'{hyphenName}.nc'
         # Open NetCDF (downloaded from ERDDAP)
         with Dataset(ncname, 'r') as nc:
             # Read buoy time
             tbuoy = num2date(nc.variables['time'][:],
                     nc.variables['time'].units)
             # Read buoy seawater temperature
-            insitu = nc.variables[varname][:]
+            insitu = nc.variables['temp'][:]
             # Mask missing values
             insitu[insitu <= 0] = np.nan
 
-        ''' Divide buoy data by years '''
-        # Get the year from each time in buoy series
-        buoyYears = np.array([i.year for i in tbuoy])
-        # Refer all times to 2020, as 2020 is the only year in the x-axis
-        tbuoy = np.array([i.strftime('2020-%m-%d %H:%M') for i in tbuoy])
-        # Get a list of the different years in the series
-        buoyY = np.unique(buoyYears)
-        # Separate in-situ temperature for each year in the series
-        insitu = [insitu[buoyYears == i] for i in buoyY]
-        # Separate buoy time for each year in the series
-        timeByYear = [tbuoy[buoyYears == i] for i in buoyY]
+        isINSITU = np.any(~np.ma.getmaskarray(np.ma.masked_invalid(insitu)))
 
-        #          Pass the following to the plotting function:
-        # years of buoy data, in-situ temperature and buoy name
-        buoydata = (buoyY, timeByYear, insitu, f'({buoyname})')
+        if isINSITU: # Prepare in-situ data for slider multiannual plot
+            # Get the year from each time in buoy series
+            buoyYears = np.array([i.year for i in tbuoy])
+            # Refer all times to 2020, as 2020 is the only year in the x-axis
+            tbuoy_plot = np.array([i.strftime('2020-%m-%d %H:%M') for i in tbuoy])
+            # Get a list of the different years in the series
+            buoyY = np.unique(buoyYears)
+            # Separate in-situ temperature for each year in the series
+            insituByYear = [insitu[buoyYears == i] for i in buoyY]
+            # Separate buoy time for each year in the series
+            timeByYear = [tbuoy_plot[buoyYears == i] for i in buoyY]
 
-    ''' Read SST '''
-    agg = config.get('sstnc')
+            #          Pass the following to the plotting function:
+            # years of buoy data, in-situ temperature and buoy name
+            buoydata = (buoyY, timeByYear, insituByYear, f'({buoyName})')
+
+    else:
+        isINSITU = False # in-situ data unavailable for this site
+
+
+    ###################################################################
+    #                                                                 #
+    #                      SATELLITE SST                              #
+    #                                                                 #
+    ###################################################################
+    agg = data_dir / config["dataset_file"]
     with Dataset(agg, 'r') as nc:
         # Read longitude
         x = nc.variables['longitude'][:]
@@ -362,57 +368,100 @@ def mhw_historical(lon, lat, display_mhw, display_cs, buoy):
         t = num2date(t[:], t.units)
         # Read SST
         sst = nc.variables['analysed_sst'][:, idy, idx] - 273.15 # Kelvin to Celsius
-        
-    if sum(np.isnan(sst)) == len(sst):
-        raise RuntimeError('Point is on land')
-        
-    # Get longitude and latitude on grid
-    lonGrid, latGrid = x[idx], y[idy]
-    
-    # Write CSV of SST series
-    csvsst = sst2csv(lonGrid, latGrid, t, sst)
-    
-    ''' Divide by years '''
-    years = np.array([i.year for i in t])
-    Y = np.unique(years)
-    SST = [sst[years == i] for i in Y]
-    
-    ''' Read climatology '''
-    clm = config.get('climnc')
-    with Dataset(clm, 'r') as nc:
-        # Read climatology
-        seas = nc.variables['seas'][:, idy, idx]
-        # Read PCT90
-        pc90 = nc.variables['PCT90'][:, idy, idx]
-        # Read PCT10
-        pc10 = nc.variables['PCT10'][:, idy, idx]
-        
-    # Get the 29-Feb climatological value for a leap year
-    leap = .5 * (seas[58] + seas[59])
-    seas = np.hstack((seas[0:59], leap, seas[59::]))
-    leap = .5 * (pc90[58] + pc90[59])
-    pc90 = np.hstack((pc90[0:59], leap, pc90[59::]))
-    leap = .5 * (pc10[58] + pc10[59])
-    pc10 = np.hstack((pc10[0:59], leap, pc10[59::]))
-    
-    ''' Read MHWs '''
-    if display_mhw:
 
-        t0, t1, csvmhw = process_extreme_events(config.get('mhwnc'),
-                lonGrid, latGrid) 
+        #  Divide by years for slider multiannual plot
+        years = np.array([i.year for i in t])
+        Y = np.unique(years)
+        SST = [sst[years == i] for i in Y]
         
-    else:
-        t0, t1, csvmhw = None, None, None
+        
+    isSST = np.any(~np.ma.getmaskarray(np.ma.masked_invalid(sst)))
+
+    ###################################################################
+    #                                                                 #
+    #                    GENERAL WORKFLOW                             #
+    #                                                                 #
+    ###################################################################
+    if isSST:
+        # Usual workflow so far: SST exists. Climatology and extreme
+        # event analysis is based on SST, while in-situ data is shown
+        # besides it as a nice addition!
+
+        lonGrid, latGrid = x[idx], y[idy] # This replaces buoy coordinates,
+        # since extreme process detection is almost always based on SST,
+        # the only exception being when INSITU exists but SST doesn't.
+        
+        # Write CSV of SST series
+        csvsst = sst2csv(lonGrid, latGrid, t, sst)
+        
+        # Read SST satellite climatology (precalculated, stored in NetCDF)
+        clm = data_dir / config["climatology_file"]
+        with Dataset(clm, 'r') as nc:
+            # Read climatology
+            seas = nc.variables['seas'][:, idy, idx]
+            # Read PCT90
+            pc90 = nc.variables['PCT90'][:, idy, idx]
+            # Read PCT10
+            pc10 = nc.variables['PCT10'][:, idy, idx]
             
-    ''' Read Cold Spells '''
-    if display_cs:
+        # Get the 29-Feb climatological value for a leap year
+        leap = .5 * (seas[58] + seas[59])
+        seas = np.hstack((seas[0:59], leap, seas[59::]))
+        leap = .5 * (pc90[58] + pc90[59])
+        pc90 = np.hstack((pc90[0:59], leap, pc90[59::]))
+        leap = .5 * (pc10[58] + pc10[59])
+        pc10 = np.hstack((pc10[0:59], leap, pc10[59::]))
         
-        t0cold, t1cold, csvcs = process_extreme_events(config.get('coldnc'),
-                lonGrid, latGrid, mode='cold') 
+        if display_mhw: # ONLY if requested by user, perform marine heatwaves analysis
+            t0, t1, csvmhw = process_extreme_events(t, sst,
+                    lonGrid, latGrid, mode='hot') 
+                
+        if display_cs: # ONLY if requested by user, perform cold spell analysis
+            t0cold, t1cold, csvcs = process_extreme_events(t, sst,
+                    lonGrid, latGrid, mode='cold') 
 
     else:
-        t0cold, t1cold, csvcs = None, None, None
+        csvsst = None
 
+        if isINSITU:
+            # LOUGH FEEAGH case. This is new in this app version. Now,
+            # we accept that SST data may not be available, but it is
+            # fine as long as in situ observations exist. Climatology
+            # is read from .csv file in ERDDAP container  and extreme 
+            # event analysis is based on in situ data.
+
+            csvclim = clim_dir / f'{hyphenName}-climatology.csv'
+
+            df = pd.read_csv(csvclim)
+
+            seas = df['mean (ºC)'].to_numpy()
+            pc10 = df['PCT.10 (ºC)'].to_numpy()
+            pc90 = df['PCT.90 (ºC)'].to_numpy()
+
+            if display_mhw: # ONLY if requested by user, perform heatwaves analysis
+                t0, t1, csvmhw = process_extreme_events(tbuoy, insitu, 
+                        lonGrid, latGrid, mode='hot') 
+                
+            if display_cs : # ONLY if requested by user, perform cold spell analysis
+                t0cold, t1cold, csvcs = process_extreme_events(tbuoy, insitu,
+                            lonGrid, latGrid, mode='cold') 
+
+            Y = buoyY # Years of buoy data take over satellite's when SST doesn't exist
+
+            SST = []
+
+        else:
+            # Data is unavailable at the selected site. Throw a message
+            # on the screen demanding the user to select a site at sea.
+            raise RuntimeError('TEMPERATURE DATA UNAVAILABLE')
+
+    if not display_mhw:
+        t0, t1, csvmhw = None, None, None # Do not show marine heatwaves, 
+                                          # regardless of whether SST or in situ is used
+    if not display_cs:
+        t0cold, t1cold, csvcs = None, None, None # Do not show cold spells
+                                          # regardless of whether SST or in situ is used
+        
     ''' Set x-axis: the days in a leap year '''
     idate, edate = datetime(2020, 1, 1), datetime(2021, 1, 1)
     time = []
@@ -420,11 +469,11 @@ def mhw_historical(lon, lat, display_mhw, display_cs, buoy):
         time.append(idate.strftime('%Y-%m-%d'))
         idate += timedelta(days=1)
         
-    # Write CSV of climatology
-    csvclim = clim2csv(lonGrid, latGrid, time, seas, pc10, pc90)
+    if isSST: # Not required for in situ data, where climatology file must be provided as csv already
+        # Write CSV of climatology
+        csvclim = clim2csv(lonGrid, latGrid, time, seas, pc10, pc90)
 
-    ''' Get y-axis range '''
-    min_y, max_y = float(config.get('min_y')), float(config.get('max_y'))
+    min_y, max_y = config["yaxis_range"] # Get y-axis range (Celsius) chosen by user
         
     ''' Plot '''
     figure = plot_mhw(lonGrid, latGrid, time, SST, Y, seas, pc10, pc90, 

@@ -1,8 +1,9 @@
 from flask import Flask
-app = Flask(__name__)
+app = Flask(
+        __name__,
+        static_folder='static'
+        )
 
-# from werkzeug.debug import DebuggedApplication
-# app.wsgi_app = DebuggedApplication(app.wsgi_app, True)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.debug = False
 from app import views

@@ -1,4 +1,7 @@
 Flask>=2.0.2,<3.0
-plotly
+pandas
+python-dateutil
+plotly==5.24.1
 netCDF4==1.5.7
 numpy
+scipy

@@ -1,149 +1,270 @@
-from netCDF4 import Dataset, num2date
+#!/usr/bin/env python3
+
 from datetime import date
-import numpy as np
-import copernicus
-import glob
+from pathlib import Path
 import os
 
+import copernicusmarine as cm
+import numpy as np
+from netCDF4 import Dataset, num2date
+
 from log import set_logger, now
+
 logger = set_logger()
 
+
+TEMP_FILE = Path("temp.nc")
+
+
 def configuration():
-    ''' Read configuration file '''
-    config = {}
-    with open('config', 'r') as f:
-        for line in f:
-            if line[0] == '!': continue
-            key, val = line.split()[0:2]
-            # Save as environment variable
-            config[key]= val
-    return config
+    """Read configuration from environment variables."""
 
-def remove_temporal_file():
-    files = glob.glob('tem*.nc')
-    for f in files:
-        os.remove(f)
+    return {
+        "west": float(os.getenv("WEST", "-15")),
+        "east": float(os.getenv("EAST", "5")),
+        "south": float(os.getenv("SOUTH", "45")),
+        "north": float(os.getenv("NORTH", "65")),
+        "username": os.environ["CMEMS_USERNAME"],
+        "password": os.environ["CMEMS_PASSWORD"],
+        "dataset_id": os.environ["CMEMS_DATASET"],
+        "dataset_file": os.environ["DATASET_NC"],
+    }
 
-def test_temporal_file(target):
 
-    with Dataset('temp.nc', 'r') as nc:
+def remove_temp_file():
+    """Remove temporary download file if present."""
 
-        time = nc.variables['time']; time = num2date(time[:], time.units)
+    if TEMP_FILE.exists():
+        TEMP_FILE.unlink()
 
-        if len(time) != 1:
-            msg = 'Unexpected length of time dimension.'
-            return 1, msg
 
-        time = date(time[0].year, time[0].month, time[0].day).strftime('%Y-%m-%d')
+def download_day(config, target_date):
+    """Download one OSTIA day."""
 
-        if time != target:
-            msg = 'Downloaded file time does not match target date.'
-            return 1, msg
+    cm.subset(
+        username=config["username"],
+        password=config["password"],
+        dataset_id=config["dataset_id"],
+        output_directory=".",
+        output_filename=TEMP_FILE.name,
+        variables=["analysed_sst"],
+        minimum_longitude=config["west"],
+        maximum_longitude=config["east"],
+        minimum_latitude=config["south"],
+        maximum_latitude=config["north"],
+        start_datetime=target_date.strftime("%Y-%m-%dT%H%M%S"),
+        end_datetime=target_date.strftime("%Y-%m-%dT%H%M%S"),
+    )
 
-        mask = nc.variables['analysed_sst'][:].mask
-        if mask[0, 0, 0]:
-            msg = 'SST missing in downloaded file.'
-            return 1, msg
 
-    return 0, ''
+def test_temp_file(target_datestr, reference_mask, jgrid, igrid):
+    """
+    Validate downloaded file.
+
+    Tests:
+      1. One time record only.
+      2. Date matches requested date.
+      3. Test wet point is valid.
+      4. Land-sea mask matches reference mask.
+    """
+
+    try:
+        with Dataset(TEMP_FILE, "r") as nc:
+
+            time_var = nc.variables["time"]
+            time = num2date(time_var[:], time_var.units)
+
+            if len(time) != 1:
+                return 1, "Unexpected length of time dimension."
+
+            downloaded_date = date(
+                time[0].year,
+                time[0].month,
+                time[0].day,
+            ).strftime("%Y-%m-%d")
+
+            if downloaded_date != target_datestr:
+                return 1, "Downloaded date does not match target date."
+
+            sst = nc.variables["analysed_sst"][0, :, :]
+
+            if np.isnan(sst[jgrid, igrid]):
+                return 1, "Reference wet point is NaN."
+
+            downloaded_mask = np.isnan(sst)
+
+            if not np.array_equal(downloaded_mask, reference_mask):
+                return 1, "Downloaded SST mask differs from database mask."
+
+    except Exception as exc:
+        return 1, f"Validation failed: {exc}"
+
+    return 0, ""
+
 
 def main():
 
-    # Read configuration
     config = configuration()
 
-    # Copernicus credentials
-    USER, PSWD = config.get('USERNAME'), config.get('PASSWORD')
+    fullpath = Path("/data/netcdf") / config["dataset_file"]
 
-    # Geographical boundaries
-    w, e = float(config.get('w')), float(config.get('e'))
-    s, n = float(config.get('s')), float(config.get('n'))
+    logger.info(f"{now()} Opening SST database {fullpath}")
 
-    # OSTIA associated product and service ID's
-    copernicus_dataset = config.get('dataset-id')
+    with Dataset(fullpath, "r") as nc:
 
-    # Set variable to download
-    var = 'analysed_sst'
+        time = num2date(
+            nc.variables["time"][:],
+            nc.variables["time"].units,
+        )
 
-    # Name of local SST database
-    f = config.get('sst-database')
+        sst0 = nc.variables["analysed_sst"][0, :, :]
 
-    with Dataset(f, 'r') as nc:
-        # Read time
-        time = num2date(nc.variables['time'][:],
-                nc.variables['time'].units)
-        # Read SST
-        sst = nc.variables[var][:, 0, 0]
+        valid_points = np.argwhere(~np.isnan(sst0))
 
-    mask = np.ma.getmaskarray(sst)
-    # Find masked indices
-    masked_idx = np.flatnonzero(mask)
+        if valid_points.size == 0:
+            logger.error(f"{now()} Could not find any valid SST point.")
+            return
 
-    if masked_idx.size:
+        jgrid, igrid = valid_points[0]
 
-        for i in masked_idx:
-            # Get date of missing values
-            date_i = date(time[i].year, time[i].month, time[i].day)
-            # Convert date to string for logging
-            datestr = date_i.strftime('%Y-%m-%d')
+        reference_mask = np.isnan(sst0)
 
-            logger.info(f'{now()} Missing values for {datestr}')
-            
-            n_trials = 0 # Number of trials to download file
+        sst_series = nc.variables["analysed_sst"][:, jgrid, igrid]
 
-            while 1:
+    mask = np.ma.getmaskarray(sst_series)
 
-                n_trials += 1
-                if n_trials > 5:
-                    logger.info(f'{now()} Maximum number of allowed trials has been exceeded.')
-                    remove_temporal_file(); break
+    missing_time_idx = np.flatnonzero(mask)
 
-                # Download
-                copernicus.Copernicus_Marine_Service_Download(USER, PSWD, copernicus_dataset, 
-                        './', 'temp.nc', w, e, s, n, date_i.strftime('%Y-%m-%dT%H:%M:%S'), 
-                        date_i.strftime('%Y-%m-%dT%H:%M:%S'), var)
+    if not missing_time_idx.size:
+        logger.info(f"{now()} SST database is all good: END")
+        return
 
-                if os.path.isfile('temp.nc'):
-                    logger.info(f'{now()} Download for {datestr} successful')
-                else:
-                    logger.info(f'{now()} Download failed! Try again'); continue
+    logger.info(
+        f"{now()} Found {len(missing_time_idx)} missing timesteps"
+    )
 
-                err, msg = test_temporal_file(datestr)
+    with Dataset(fullpath, "a") as nc_out:
+
+        for time_idx in missing_time_idx:
+
+            target_date = date(
+                time[time_idx].year,
+                time[time_idx].month,
+                time[time_idx].day,
+            )
+
+            datestr = target_date.strftime("%Y-%m-%d")
+
+            logger.info(
+                f"{now()} Missing values detected for {datestr}"
+            )
+
+            download_ok = False
+
+            for attempt in range(1, 6):
+
+                remove_temp_file()
+
+                logger.info(
+                    f"{now()} Download attempt {attempt}/5"
+                )
+
+                try:
+
+                    download_day(config, target_date)
+
+                except Exception as exc:
+
+                    logger.warning(
+                        f"{now()} Download failed: {exc}"
+                    )
+
+                    continue
+
+                if not TEMP_FILE.exists():
+
+                    logger.warning(
+                        f"{now()} Download produced no file"
+                    )
+
+                    continue
+
+                logger.info(
+                    f"{now()} Download completed"
+                )
+
+                err, msg = test_temp_file(
+                    datestr,
+                    reference_mask,
+                    jgrid,
+                    igrid,
+                )
+
                 if err:
-                    logger.info(f'{now()} {msg}')
-                    remove_temporal_file()
-                else:
-                    break
 
-            if not os.path.isfile('temp.nc'):
-                logger.info(f'{now()} Download failed after 5 trials. Not good news. EXIT')
-            else:
-                logger.info(f'{now()} Download successful and all tests passed')
+                    logger.warning(
+                        f"{now()} Validation failed: {msg}"
+                    )
 
-                # Read SST
-                with Dataset('temp.nc', 'r') as nc:
-                    sst = nc.variables[var][:]
-                # Write SST
-                with Dataset(f, 'a') as nc:
-                    nc.variables[var][i, :, :] = sst
+                    continue
 
-                # Check
-                with Dataset(f, 'r') as nc:
-                    sst = nc.variables[var][:, 0, 0]
+                download_ok = True
+                break
 
-                mask = np.ma.getmaskarray(sst)
-                # Find masked indices
-                masked_idx = np.flatnonzero(mask)
+            if not download_ok:
 
-                if masked_idx.size:
-                    logger.info(f'{now()} FAILURE: There are still missing values in database.')
-                else:
-                    logger.info(f'{now()} SUCCESS: OSTIA database is now all good.')
+                logger.error(
+                    f"{now()} Could not recover {datestr}"
+                )
 
-                remove_temporal_file()
+                remove_temp_file()
+                continue
+
+            logger.info(
+                f"{now()} Download successful and all tests passed"
+            )
+
+            with Dataset(TEMP_FILE, "r") as temp_nc:
+
+                sst = temp_nc.variables["analysed_sst"][:]
+
+            nc_out.variables["analysed_sst"][
+                time_idx, :, :
+            ] = sst
+
+            logger.info(
+                f"{now()} Database repaired for {datestr}"
+            )
+
+            remove_temp_file()
+
+    with Dataset(fullpath, "r") as nc:
+
+        sst_series = nc.variables["analysed_sst"][:, jgrid, igrid]
+
+    mask = np.ma.getmaskarray(sst_series)
+
+    remaining = np.flatnonzero(mask)
+
+    if remaining.size:
+
+        logger.error(
+            f"{now()} FAILURE: "
+            f"{len(remaining)} missing records remain."
+        )
 
     else:
-        logger.info(f'{now()} OSTIA database is all good: END')
 
-if __name__ == '__main__':
-    main()
+        logger.info(
+            f"{now()} SUCCESS: SST database is now all good."
+        )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+
+    except Exception as e:
+        logger.exception(
+            f"{now()} Fatal error: {e}"
+        )

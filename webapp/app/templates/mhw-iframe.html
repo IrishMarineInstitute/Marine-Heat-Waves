@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+        <head>
+                <title>Sea Surface Temperature</title>
+                <meta charset="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" >
+                <link rel="stylesheet" type="text/css" href="../static/css/simplegrid.css" />
+		<link rel="stylesheet" type="text/css" href="../static/css/mi.css?ref=v1" />
+                <link rel="icon" href="../static/favicon.ico">
+                <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+                <script src="../static/js/script.js"></script>
+
+        </head>
+
+        <body>
+
+                <script language="javascript" type="text/javascript">
+
+                   let layout = {
+                                                   autosize: true,
+                                                   height: window.innerWidth < 768 ? 400 : 900,
+                       showlegend: false,
+                       title: {
+                           text: '',
+                           font: {
+                               size: window.innerWidth < 768 ? 12 : 16
+                           }
+                       },
+
+                       margin: {
+                        t: window.innerWidth < 768 ? 20 : 30,
+                        l: window.innerWidth < 768 ? 25 : 40,
+                        r: window.innerWidth < 768 ?  5 : 10,
+                        b: window.innerWidth < 768 ? 30 : 40,
+                       },
+
+                       xaxis: {
+                           mirror: true,
+                           showline: true,
+                           ticks: 'outside',
+                           tickvals: [-25, -20, -15, -10, -5],
+                           ticktext: ['25ºW', '20ºW', '15ºW', '10ºW', '5ºW'],
+                           automargin: true,
+                           range: [-25, -5],
+		           fixedrange: true,
+                       },
+                       yaxis: {
+                           mirror: true,
+                           showline: true,
+                           ticks: 'outside',
+                           tickvals: [46, 50, 54, 58],
+                           ticktext: ['46ºN', '50ºN', '54ºN', '58ºN'],
+                           range: [46, 58],
+		           fixedrange: true,
+                       },
+                       font: {
+                           family: 'Sans-Serif',
+                           size: window.innerWidth < 768 ? 10 : 16,
+                       },
+                   };
+
+                </script>
+
+         <div class="grid">
+             <div class="col-1-1">
+                <div class="content">
+                    <form class="sst-form" method="POST" action="/mhw">
+
+                    <div class="sst-controls">
+
+                    <label class="sst-label" for="start" style="font-family:SofiaProLight;">
+                            You can select a different date here
+                    </label>
+
+
+                            <input
+                                   type="date"
+                                   id="start"
+                                   name="select-date"
+                                   value={{ini}}
+                                   min={{timelist | first}}
+                                   max={{timelist | last}}
+                             >
+
+                             <input
+                                   id="submit-historical"
+                                   type="submit"
+                                   value="Submit"
+                                   name="submit-sst-request"
+                             >
+
+
+                    <span class="sst-note" style="font-family:SofiaProLight;">
+                            It takes a few seconds to load
+                    </span>
+
+                    </div>
+
+                    </form>
+                </div>
+             </div>
+         </div>
+
+                <div class="grid">
+                    <div class="col-1-1">
+                        <div class="content">
+                             <div class="Series" id="MHW"></div>
+                                 <script language="javascript" type="text/javascript">
+
+                             var graphs = {{MHW | safe}};
+
+                             const mobile = window.innerWidth < 768;
+
+                             // Adjust only contour colobars
+                             graphs.data.forEach(trace => {
+                                if (trace.type === "contour" && trace.colorbar) {
+                                         trace.colorbar = {
+                                                ...trace.colorbar,
+                                                thickness: mobile ? 8 : 25,
+                                                len: mobile ? 0.55 : 0.90,
+                                                tickfont: {
+                                                    ...(trace.colorbar.tickfont || {}),
+                                                    size: mobile ? 8 : 24
+                                                        },
+                                                title: {
+                                                    ...(trace.colorbar.title || {}),
+                                                    font: {
+                                                        size: mobile ? 10 : 24
+                                                                                             }}};
+                                                                        }
+                                                                      });
+
+                             const TESTER = document.getElementById('MHW')
+                                         Plotly.newPlot(TESTER,
+                                                        graphs.data,
+                                                        {
+                                                         ...graphs.layout,
+                                                         ...layout
+                                                        },
+                                                        {
+                                                           responsive: true,
+                                                           displayModeBar: false
+                                                        });
+                                 </script>
+
+                        </div>
+                    </div>
+               </div>
+
+    </body>
+</html>

@@ -2,63 +2,114 @@ from datetime import date, timedelta
 from netCDF4 import Dataset, num2date
 from subset_sst import subset_sst
 from math import nan
-import copernicus
+import copernicusmarine as cm
 import os
+
+from pathlib import Path
 
 from log import set_logger, now
 logger = set_logger()
 
-def OSTIA(config):
+def configuration():
+    """Read configuration from environment variables."""
 
-    ''' Download OSTIA '''
+    return {
+        "number_of_days_in_slider": int(os.getenv("NDAYS", "7")
+        ),
+        "west": float(os.getenv("WEST", "-15")),
+        "east": float(os.getenv("EAST", "5")),
+        "south": float(os.getenv("SOUTH", "45")),
+        "north": float(os.getenv("NORTH", "65"),
+        ),
+        "username": os.environ["CMEMS_USERNAME"],
+        "password": os.environ["CMEMS_PASSWORD"],
+        "dataset_id": os.environ["CMEMS_DATASET"],
+    }
 
-    # Copernicus credentials
-    USER, PSWD = config['USERNAME'], config['PASSWORD']
-        
-    # Geographical boundaries
-    w, e = float(config['w']), float(config['e'])
-    s, n = float(config['s']), float(config['n'])
-        
-    # OSTIA associated product and service ID's
-    copernicus_dataset = config['dataset-id']
+def OSTIA():
+
+    config = configuration()
 
     # Number of days back in time to download
-    N = int(config['N'])
-
-    # Set local directory to download NetCDF files to 
-    path = '/data/SST/'     
-    if not os.path.isdir(path):
-        os.makedirs(path)
-
-    # Set variable to download
-    var = 'analysed_sst'
+    N = config["number_of_days_in_slider"]
 
     # Date range to download  
     idate, edate = date.today() - timedelta(days=N+4), date.today()
 
-    # File name to download 
-    file = 'OSTIA-MHW.nc'
-    if os.path.isfile(path + file):
-        os.remove(path + file)
+    # Prepare directory tree and set output file name to download from CMEMS
+    output_dir = Path("/data/SST")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_file = "OSTIA-MHW.nc"
+    output_path = output_dir / output_file
+    if output_path.is_file():
+        output_path.unlink()
 
-    # Download
-    copernicus.Copernicus_Marine_Service_Download(USER, PSWD, copernicus_dataset, 
-            path, file, w, e, s, n, idate.strftime('%Y-%m-%dT%H:%M:%S'), 
-            edate.strftime('%Y-%m-%dT%H:%M:%S'), var)
+    for attempt in range(1, 6):
+
+        logger.info(
+            f"{now()} Trial {attempt}/5 to download SST data"
+        )
+
+        try:
+
+            cm.subset(
+                username=config["username"],
+                password=config["password"],
+                dataset_id=config["dataset_id"],
+                output_directory=str(output_dir),
+                output_filename=output_file,
+                variables=["analysed_sst"],
+                minimum_longitude=config["west"],
+                maximum_longitude=config["east"],
+                minimum_latitude=config["south"],
+                maximum_latitude=config["north"],
+                start_datetime=idate.strftime("%Y-%m-%dT00:00:00"),
+                end_datetime=edate.strftime("%Y-%m-%dT00:00:00"),
+                force_download=True,
+            )
+
+            if not output_path.is_file():
+                raise RuntimeError("Download completed but output file missing")
+
+            #
+            # Validate NetCDF before accepting download
+            #
+            with Dataset(output_path):
+                pass
+
+            logger.info(
+                f"{now()} Successfully downloaded {output_path}"
+            )
+
+            break
+
+        except Exception as e:
+
+            logger.error(
+                f"{now()} Download failed: {e}"
+            )
+
+        if attempt == 5:
+
+            raise RuntimeError(
+                "Unable to download Copernicus Marine Service file"
+            )
+            
+            return
 
     subset_sst() # Subset from MHW file (N + 4 days) to new file (N days)
 
     # File name to read from 
-    file = 'OSTIA.nc'
+    input_path = Path("/data/SST") / "OSTIA.nc"
 
     # Read SST
-    with Dataset(path + file) as nc:
+    with Dataset(input_path) as nc:
         # Read coordinates
-        lon, lat = nc.variables['lon'][:], nc.variables['lat'][:]
+        lon, lat = nc.variables["lon"][:], nc.variables["lat"][:]
         # Read time
-        time = num2date(nc.variables['time'][:], nc.variables['time'].units)
+        time = num2date(nc.variables["time"][:], nc.variables["time"].units)
         # Read SST. Convert to Celsius
-        sst = nc.variables['analysed_sst'][:] - 273.15
+        sst = nc.variables["analysed_sst"][:] - 273.15
 
     # Mask missing values
     sst = sst.filled(nan)

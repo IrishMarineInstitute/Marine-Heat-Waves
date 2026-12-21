@@ -1,1 +1,1 @@
-45 * * * * /usr/local/bin/python /root/erddap.py 
+55 * * * * /usr/local/bin/python /root/erddap.py 

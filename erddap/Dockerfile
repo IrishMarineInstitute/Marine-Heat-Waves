@@ -15,6 +15,9 @@ COPY crontab /etc/cron.d/crontab
 RUN chmod 0644 /etc/cron.d/crontab
 RUN /usr/bin/crontab /etc/cron.d/crontab
 
+# Copy in situ climatologies (NEW)
+COPY ["*.csv", "/data/csv"]
+
 COPY [ "*.py" , "/root/" ]
 
 RUN echo $PYTHONPATH

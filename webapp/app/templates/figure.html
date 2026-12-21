@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
-<html>
-	<head>
+<head>
 		<title>SST & MHW's</title>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" >
@@ -9,23 +8,108 @@
                 <link rel="stylesheet" type="text/css" media='(min-width: 1024px)' href="../static/css/desktop.css?ref=v1" />
                 <link rel="icon" href="../static/favicon.ico">
 		<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
-	</head>
+
+<style>
+
+@media (max-width: 900px) and (max-aspect-ratio: 1/1) {
+
+    #ostia-wrapper {
+        width: 100vw;
+        height: 100vh;
+        overflow: visible;
+        position: relative;
+    }
+
+    .phone-portrait #OSTIA {
+        position: absolute;
+
+        width: 100vh;
+        height: 100vw;
+
+        transform: rotate(90deg);
+        transform-origin: top left;
+
+        left: 100vw;
+        top: 0;
+    }
+}
+
+</style>
+
+</head>
 
 	<body>
 	
-	<div>
+	<div id="ostia-wrapper">
           		     <div id="OSTIA"></div>
 
                                  <script language="javascript" type="text/javascript">
 
+					 function isPhonePortrait() {
+						  return (
+							 window.innerWidth < 900 &&
+							 window.innerHeight > window.innerWidth
+						   );
+					  }
+
+					 if (isPhonePortrait()) {
+	                                          document.body.classList.add("phone-portrait");
+			                 } else {
+	                                          document.body.classList.remove("phone-portrait");
+                                         }
+function updateView() {
+
+    if (isPhonePortrait()) {
+        document.body.classList.add("phone-portrait");
+    } else {
+        document.body.classList.remove("phone-portrait");
+    }
+
+    Plotly.Plots.resize(
+        document.getElementById("OSTIA")
+    );
+}
+
+updateView();
+
+window.addEventListener("resize", updateView);
+
+
+					 isPhone = isPhonePortrait()
+
                    let layout = {
-                       width: 1800,
-                       height: 974,
+                       width:  isPhone ? 703 : 1680, 
+                       height: isPhone ? 389 : 600,
+								    
+		       font: {
+				family: 'Sans-Serif',
+			        size: isPhone ? 8 : 16
+		       },
+
                        showlegend: true,
-                       font: {
-                           family: 'Sans-Serif',
-                           size: 16,            
-                       },
+		       legend: {
+				font: {
+					size: isPhone ? 8 :16
+			       }
+			},
+
+		       xaxis: {
+				dtick: "M1",
+			        tickformat: "%b",
+				tickfont: {
+					size: isPhone ? 8 :16
+			       }, 
+			        range: ["2020-01-01", "2021-01-01"],
+		                autorange: false
+			},
+
+		       yaxis: {
+				tickfont: {
+					size: isPhone ? 8 :16
+			       },
+			       range: {{ yaxis_range | tojson }},
+			       autorange: false
+			},
 		    };
                                      var graphs = {{fig | safe}};
                                      TESTER = document.getElementById('OSTIA')
@@ -35,7 +119,7 @@
                                  </script>
          </div>
 
-    <form method="POST" action="/">
+    <form method="POST" action="/his">
 		<div class="grid">
  			<div class="col-1-5">
  				<div class="content">
@@ -48,7 +132,11 @@
  			</div>
  			<div class="col-1-5">
  				<div class="content">
+					{% if csvsst %}
 					<input class="csv-download" type="submit" value="Download SST" name="{{csvsst}}" />
+					{% else %}
+					<input class="csv-download" type="submit" value="Download SST" name="{{csvsst}}" disabled />
+					{% endif %}
  				</div>
  			</div>
  			<div class="col-1-5">
@@ -56,6 +144,7 @@
 					<input class="csv-download" type="submit" value="Download Climatology" name="{{csvclim}}" />
  				</div>
  			</div>
+			
  			<div class="col-1-5">
  				<div class="content">
 					{% if MHW %}
@@ -74,6 +163,7 @@
 					{% endif %}
  				</div>
  			</div>
+			
     	        </div>
     </form>
 

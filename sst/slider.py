@@ -9,8 +9,8 @@ def Slider(lon, lat, time, data, coast, buoy, bathymetry, colorscale, tickvals, 
     # Coastline coordinates
     x_coast, y_coast = coast
 
-    # Buoy(s) coordinates
-    x_buoy,  y_buoy  = buoy
+    # Buoy(s) coordinates and names
+    x_buoy,  y_buoy, names  = buoy
 
     # Bathymetry
     x_bathy, y_bathy = bathymetry
@@ -41,8 +41,8 @@ def Slider(lon, lat, time, data, coast, buoy, bathymetry, colorscale, tickvals, 
 
     # 3rd trace is the buoys
     trace3 = [ go.Scatter(
-        x=np.array(x_buoy), y=np.array(y_buoy), mode='markers+text', text=["Mace Head", "M2", "M3", "M4", "M5", "M6"], 
-        textposition=["middle left", "bottom center", "bottom right", "top left", "bottom left", "bottom left"],
+        x=np.array(x_buoy), y=np.array(y_buoy), mode='markers+text', text=names, 
+        textposition=["middle left", "bottom center", "bottom right", "top left", "bottom left", "bottom left", "middle right"],
         marker={'size': 20, 'symbol': 'cross-thin', 'line': {'color': 'black', 'width': 1}}, 
         hoverinfo='none',
     ) ]            

@@ -1,0 +1,94 @@
+services:
+
+  ostia:
+    build:
+      context: ./ostia
+    container_name: ostia
+    environment:
+      WEST: ${WEST}
+      EAST: ${EAST}
+      SOUTH: ${SOUTH}
+      NORTH: ${NORTH}
+      CMEMS_USERNAME: ${CMEMS_USERNAME:?CMEMS_USERNAME not set}
+      CMEMS_PASSWORD: ${CMEMS_PASSWORD:?CMEMS_PASSWORD not set}
+      CMEMS_DATASET: ${CMEMS_DATASET:?CMEMS_DATASET not set}
+      DATASET_NC: ${DATASET_NC}
+      CLIMATOLOGY_NC: ${CLIMATOLOGY_NC}
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      - ./logs/ostia:/log
+
+  fix-ostia:
+    build:
+      context: ./fix-ostia
+    container_name: fix-ostia
+    environment:
+      WEST: ${WEST}
+      EAST: ${EAST}
+      SOUTH: ${SOUTH}
+      NORTH: ${NORTH}
+      CMEMS_USERNAME: ${CMEMS_USERNAME:?CMEMS_USERNAME not set}
+      CMEMS_PASSWORD: ${CMEMS_PASSWORD:?CMEMS_PASSWORD not set}
+      CMEMS_DATASET: ${CMEMS_DATASET:?CMEMS_DATASET not set}
+      DATASET_NC: ${DATASET_NC}
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      - ./logs/fix-ostia:/log
+
+  sst:
+    build:
+      context: ./sst
+    container_name: sst
+    environment:
+      NDAYS: ${NDAYS}
+      WEST: ${WEST}
+      EAST: ${EAST}
+      SOUTH: ${SOUTH}
+      NORTH: ${NORTH}
+      CMEMS_USERNAME: ${CMEMS_USERNAME:?CMEMS_USERNAME not set}
+      CMEMS_PASSWORD: ${CMEMS_PASSWORD:?CMEMS_PASSWORD not set}
+      CMEMS_DATASET: ${CMEMS_DATASET:?CMEMS_DATASET not set}
+      CLIMATOLOGY_NC: ${CLIMATOLOGY_NC}
+      COASTLINE_FILE: ${COASTLINE_FILE}
+      BATHYMETRY_FILE: ${BATHYMETRY_FILE}
+      LONGITUDE_MARKERS: ${LONGITUDE_MARKERS}
+      LATITUDE_MARKERS: ${LATITUDE_MARKERS}
+      NAME_MARKERS: ${NAME_MARKERS}
+      COLOR_RANGE: ${COLOR_RANGE}
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      - ./logs/sst:/log
+
+  erddap:
+    build:
+      context: ./erddap
+    container_name: erddap
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      - ./logs/erddap:/log
+      - ./erddap/climatology:/data/climatology:ro
+
+  webapp:
+    build:
+      context: ./webapp
+    environment:
+      DATASET_NC: ${DATASET_NC}
+      CLIMATOLOGY_NC: ${CLIMATOLOGY_NC}
+      COASTLINE_FILE: ${COASTLINE_FILE}
+      BATHYMETRY_FILE: ${BATHYMETRY_FILE}
+      LONGITUDE_MARKERS: ${LONGITUDE_MARKERS}
+      LATITUDE_MARKERS: ${LATITUDE_MARKERS}
+      NAME_MARKERS: ${NAME_MARKERS}
+      YAXIS_RANGE: ${YAXIS_RANGE}
+      COLOR_RANGE: ${COLOR_RANGE}
+    container_name: marine.heatwaves
+    restart: unless-stopped
+    ports:
+      - "8001:80"
+    volumes:
+      - ./data:/data:ro
+      - ./erddap/climatology:/data/climatology:ro

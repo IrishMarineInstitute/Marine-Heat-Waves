@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<title>SST & MHW's</title>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+                <link rel="icon" href="../static/favicon.ico">
+		<link rel="stylesheet" href="../static/css/leaflet.css" />
+		<script src="../static/js/jquery.min.js"></script>
+		<script src="../static/js/leaflet.js"></script>
+		<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css">
+
+		<style>
+		/* General mobile-friendly styles */
+		* {
+		    box-sizing: border-box;
+		}
+
+		#map {
+		    width: 100%;
+		    height: 500px;
+		    min-height: 500px;
+		}
+
+		.map-container {
+			width: 100%;
+		}
+
+		.submit {
+		    width: 100%;
+		    max-width: 220px;
+		    margin: 20px auto;
+		    display: block;
+		}
+
+		/* Make labels easier to tap */
+		.radiobutton-label,
+		.checkbox-label {
+		    font-size: 16px;
+		    line-height: 1.6;
+		}
+
+		/* Mobile layout */
+		@media (max-width: 768px) {
+
+		    .grid {
+			width: 100%;
+		    }
+
+		    .col-1-2,
+		    .col-1-4,
+		    .col-1-6,
+		    .col-5-12 {
+			width: 100% !important;
+			float: none !important;
+			display: block;
+		    }
+
+			#map {
+			    width: 100%;
+			    height: 50vh;
+			    min-height: 250px;
+			    max-height: 500px;
+			}
+
+		    .form-control {
+			font-size: 13px;
+		    }
+
+		.submit {
+		    width: 100%;
+		    max-width: 220px;
+		    margin: 20px auto;
+		    display: block;
+		    font-size: 15px;
+		}
+
+		    body {
+			    font-size: 10px;
+		    }
+
+			.radiobutton-label,
+			.checkbox-label {
+			    font-size: 14px;
+			    line-height: 1.4;
+			}
+
+
+		}
+
+
+		</style>
+
+		<script type="text/javascript" src="../static/js/Leaflet.Coordinates-0.1.5.min.js"></script>
+
+<script>
+
+var map;
+
+var marker = undefined;
+
+var update_marker_location = function(){
+    var newLatLng = new L.LatLng(parseFloat($("#latitude").val()),parseFloat($("#longitude").val()));
+    marker.setLatLng(newLatLng); 
+}
+
+var greenIcon = L.icon({
+    iconUrl: '../static/marker-icon.png',
+    iconSize:     [38, 38],
+    iconAnchor:   [19, 38],
+});
+
+var isMobile = window.innerWidth < 768;
+	
+var create_map = function(){
+    map = L.map('map', {
+		    zoomControl: true,
+		    dragging: true,
+		    touchZoom: true,
+		    tap: isMobile,
+		    scrollWheelZoom: false,
+		    center: [{{latitude}}, {{longitude}}],
+		    zoom: 4
+	    });
+
+
+    var tiles = L.tileLayer('http://{s}.tile.osm.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="http://osm.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+		marker = L.marker([{{latitude}}, {{longitude}}],   {icon: greenIcon},   {draggable: true}).addTo(map);
+  marker.dragging.enable();
+  marker.on('drag',function(e){
+      $("#latitude").val(e.latlng.lat);
+      $("#longitude").val(e.latlng.lng);
+
+      // Clear buoy selection
+      $('input[name="buoy"]').prop('checked', false);
+   });
+
+  var model_polygon = L.polygon({{polygon}}, {fill: false, color:"#ff0000", weight: 1}).addTo(map);
+
+  map.fitBounds(model_polygon.getBounds());
+
+  $("#latitude").change(update_marker_location);
+  $("#longitude").change(update_marker_location);
+   {% if shrink_domain %}
+    var setShrinkDomain = function(bounds){
+	    var northwest = bounds.getNorthWest();
+	    var southeast = bounds.getSouthEast();
+       $("#northwest_lat").val(northwest.lat);
+       $("#northwest_lon").val(northwest.lng);
+       $("#southeast_lat").val(southeast.lat);
+       $("#southeast_lon").val(southeast.lng);
+    }
+    var areaSelect = L.areaSelect({width:map.getSize().x - 10, height: map.getSize().y - 10});
+    areaSelect.on("change", function() {
+     setShrinkDomain(this.getBounds());
+    });
+    areaSelect.addTo(map);
+    setShrinkDomain(areaSelect.getBounds());
+   {% endif %}
+};
+
+$(document).ready(function(){
+    $("input:text").focus(function() {
+        $(this).select();
+    });
+
+    create_map();
+    setTimeout(function() {
+		map.invalidateSize();
+	}, 300);
+
+
+    $("#project_name").focus();
+});
+
+
+
+    function radioListener() {
+
+        var lon = document.getElementById('longitude');
+        var lat = document.getElementById('latitude');
+        var rad = document.buoys.buoy;
+
+        for (var i = 0; i < rad.length; i++) {
+            rad[i].addEventListener('click', function() {
+                   var coordinates = this.value.split(',');
+                   lat.value = coordinates[0];
+                   lon.value = coordinates[1];
+    var newLatLng = new L.LatLng(parseFloat($("#latitude").val()),parseFloat($("#longitude").val()));
+    marker.setLatLng(newLatLng); 
+                                 });
+        }
+    }
+</script>
+</head>
+
+<body onload="radioListener()">
+
+	<form name="buoys" method="POST" actions="/his">
+	
+   <div class="container-fluid">
+	<div class="row">
+		<div class="col-md-6">
+			<div class="map-container">
+                               <div id="map"></div>
+			</div>
+		</div>
+
+		<div class="col-md-6">
+			<div>
+
+ <p class="intro d-none d-md-block" >
+ Select a point on the map <b>or</b> use one of the shortcuts below. 
+    <b> Drag </b> the marker <b>or</b> enter the latitude and longitude coordinates.
+ </p>
+
+  <input type="radio" id="M2" name="buoy" value="53.4836,-5.4302" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="M2">M2 (53.4836ºN, 5.4302ºW)</label><br>
+
+  <input type="radio" id="M3" name="buoy" value="51.2160,-10.5483" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="M3">M3 (51.2160ºN, 10.5483ºW)</label><br>
+
+  <input type="radio" id="M4" name="buoy" value="55.0000,-9.9991" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="M4">M4 (55.0000ºN, 9.9991ºW)</label><br>
+
+  <input type="radio" id="M5" name="buoy" value="51.6904,-6.7043" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="M5">M5 (51.6904ºN, 6.7043ºW)</label><br>
+
+  <input type="radio" id="M6" name="buoy" value="53.0748,-15.88135" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="M6">M6 (53.0748ºN, 15.8813ºW)</label><br>
+
+  <input type="radio" id="MaceHead" name="buoy" value="53.3306,-9.9326" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="MaceHead">Mace Head (53.3306ºN, 9.9326ºW)</label><br> 
+
+  <input type="radio" id="LoughFeeagh" name="buoy" value="53.9243,-9.5719" onclick="javascript:radioListener();"/>
+  <label class="radiobutton-label" for="LoughFeeagh">Lough Feeagh (53.9243ºN, 9.5719ºW)</label><br> <br>
+
+				<p class="d-none d-md-block"> Would you like to have Marine Heat Waves displayed? </p>
+
+	    <input type="checkbox" id="MHW" name="MHW" value="MHW">
+	    <label for="MHW" class="checkbox-label"> 
+		    Show Marine Heat Waves </label> &emsp;
+	    <input type="checkbox" id="CS" name="CS" value="CS">
+	    <label for="CS" class="checkbox-label">
+		    Show Cold Spells </label> <br>
+
+	    <input type="checkbox" id="MHWSTAT" name="MHWSTAT" value="MHWSTAT">
+	    <label for="MHWSTAT" class="checkbox-label"> 
+		    ... and get annual statistics </label> &emsp;
+	    <input type="checkbox" id="CSSTAT" name="CSSTAT" value="CSSTAT">
+	    <label for="CSSTAT" class="checkbox-label">
+		    ... and get annual statistics </label> <br>
+
+	    <p class="intro" style="color:red; font-weight:bold;"> {{error}}  </p>
+
+
+	<div class="row">
+		<div class="col-6">
+			<div class="content">
+                                <input class="form-control" required type="number" size="20" step="any" id="latitude" name="latitude" value="{{latitude}}" >
+			</div>
+		</div>
+
+		<div class="col-6">
+			<div class="content">
+                                <input class="form-control" required type="number" size="20" step="any" id="longitude" name="longitude" value="{{longitude}}" >
+			</div>
+		</div>
+	</div>
+
+        <div class="row">
+            <div class="col-12">
+                <div class="content">
+                       	<input class="submit" type="submit" value="Submit" name="submit" />
+	    <p class="intro" style="font-weight:bold;">It may take up to 20 seconds to load the results... </p>
+                </div>
+            </div>
+         </div>
+
+
+			</div>
+		</div>
+
+	</div>
+   </div>
+
+	</form>
+</body>
+</html>
+

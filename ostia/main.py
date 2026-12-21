@@ -1,126 +1,270 @@
+#!/usr/bin/env python3
+
 from datetime import date, timedelta
-from ostia import OSTIA
-from netCDF4 import Dataset, num2date
-import shutil
+from pathlib import Path
 import os
+import shutil
+
+import copernicusmarine as cm
+from netCDF4 import Dataset, num2date
 
 from log import set_logger, now
+
 logger = set_logger()
 
-def cf2date(cf):
-    return date(cf.year, cf.month, cf.day)
+
+def configuration():
+    """Read configuration from environment variables."""
+
+    return {
+        "west": float(os.getenv("WEST", "-15")),
+        "east": float(os.getenv("EAST", "5")),
+        "south": float(os.getenv("SOUTH", "45")),
+        "north": float(os.getenv("NORTH", "65"),
+        ),
+        "username": os.environ["CMEMS_USERNAME"],
+        "password": os.environ["CMEMS_PASSWORD"],
+        "dataset_id": os.environ["CMEMS_DATASET"],
+        "dataset_file": os.environ["DATASET_NC"],
+        "climatology_file": os.environ["CLIMATOLOGY_NC"],
+    }
+
+
+def cf2date(cf_time):
+    """Convert CF time object to Python date."""
+    return date(cf_time.year, cf_time.month, cf_time.day)
+
+
+def ensure_file_in_shared_volume(filename, ncpath):
+    """
+    Ensure a file exists in the shared volume.
+
+    If still present in the local image filesystem,
+    move it to the shared volume.
+    """
+
+    src = Path(filename)
+    dst = ncpath / filename
+
+    if src.is_file() and not dst.is_file():
+        logger.info(f"{now()} Moving {filename} to shared volume")
+        shutil.move(str(src), str(dst))
+
+    if not dst.is_file():
+        raise FileNotFoundError(
+            f"Required file '{filename}' not found. "
+            "Either include it during image build or place it in /data/netcdf."
+        )
+
+    return dst
+
+
+def download_ostia(config, start_date):
+    """Download OSTIA data from Copernicus Marine."""
+
+    output_dir = Path("/tmp")
+    output_file = "OSTIA-TMP.nc"
+    output_path = output_dir / output_file
+
+    if output_path.exists():
+        output_path.unlink()
+
+    for attempt in range(1, 6):
+
+        logger.info(
+            f"{now()} Trial {attempt}/5 to download SST data"
+        )
+
+        try:
+
+            cm.subset(
+                username=config["username"],
+                password=config["password"],
+                dataset_id=config["dataset_id"],
+                output_directory=str(output_dir),
+                output_filename=output_file,
+                variables=["analysed_sst"],
+                minimum_longitude=config["west"],
+                maximum_longitude=config["east"],
+                minimum_latitude=config["south"],
+                maximum_latitude=config["north"],
+                start_datetime=start_date.strftime("%Y-%m-%dT00:00:00"),
+                end_datetime=date.today().strftime("%Y-%m-%dT00:00:00"),
+                force_download=True,
+            )
+
+            if not output_path.is_file():
+                raise RuntimeError("Download completed but output file missing")
+
+            #
+            # Validate NetCDF before accepting download
+            #
+            with Dataset(output_path):
+                pass
+
+            logger.info(
+                f"{now()} Successfully downloaded {output_path}"
+            )
+
+            return output_path
+
+        except Exception as e:
+
+            logger.error(
+                f"{now()} Download failed: {e}"
+            )
+
+    logger.error(
+        f"{now()} Unable to download Copernicus Marine Service file"
+    )
+
+    return None
+
 
 def main():
 
-    logger.info(f'{now()} STARTING OSTIA OPERATIONS...')
-
-    today = date.today()
+    logger.info(f"{now()} STARTING OSTIA OPERATIONS")
 
     config = configuration()
+    today = date.today()
 
-    # Get path to NetCDF files in shared volume
-    ncpath = config['ncpath']
-    if not os.path.isdir(ncpath):
-        os.mkdir(ncpath)
+    ncpath = Path("/data/netcdf")
+    ncpath.mkdir(parents=True, exist_ok=True)
 
-    # Get local database file name
-    file = config['SST']; logger.info(f'{now()} Local database is {file}...')
+    historical_file = ensure_file_in_shared_volume(
+        config["dataset_file"],
+        ncpath,
+    )
 
-    fullpath = ncpath + file
+    ensure_file_in_shared_volume(
+        config["climatology_file"],
+        ncpath,
+    )
 
-    # Move local database to shared volume if not moved yet
-    if os.path.isfile(file) and not os.path.isfile(fullpath):
-        shutil.move(file, fullpath)
-    if not os.path.isfile(fullpath):
-        raise FileNotFoundError(f'ERROR: Local database file {file} not found! ' + \
-                'Please make sure the NetCDF file is at the base directory '     + \
-                'during build time or it is already located at the shared volume.')
+    #
+    # Inspect historical database
+    #
+    with Dataset(historical_file, "r") as nc:
 
-    # Get climatology file name
-    climfile = config['climnc']; fullclimpath = ncpath + climfile
+        time_var = nc.variables["time"]
 
-    # Move climatology to shared volume if not moved yet
-    if os.path.isfile(climfile) and not os.path.isfile(fullclimpath):
-        shutil.move(climfile, fullclimpath)
-    if not os.path.isfile(fullclimpath):
-        raise FileNotFoundError(f'ERROR: Climatology file {climfile} not found! ' + \
-                'Please make sure the NetCDF file is at the base directory '     + \
-                'during build time or it is already located at the shared volume.')
+        series = num2date(
+            time_var[:],
+            time_var.units,
+        )
 
-    with Dataset(fullpath, 'r') as nc:
-        series = num2date(nc.variables['time'], nc.variables['time'].units)
-        # Get last index of historical time series
-        lastIndex = len(series) - 1 
-    ind, end = cf2date(series[0]), cf2date(series[-1])
-    # Convert time to string for logging
-    istr, estr = ind.strftime('%Y-%b-%d'), end.strftime('%Y-%b-%d')
-    logger.info(f'{now()} HISTORICAL dataset runs from {istr} to {estr}')
-    
-    idate = end + timedelta(days=1)
-    if idate == today:
-        logger.info(f'{now()} Yesterday SST already downloaded. Exiting...')
-        return
-    else:
-        logger.info(f'{now()} Starting download from {idate.strftime("%Y-%b-%d")} onward...')
-        file = OSTIA(config, idate)
+        first_date = cf2date(series[0])
+        last_date = cf2date(series[-1])
 
-    if not os.path.isfile(file): # File could not be downloaded
-        logger.info(f'{now()} File could not be downloaded from Copernicus. Exiting...')
+        last_index = len(series) - 1
+
+    logger.info(
+        f"{now()} HISTORICAL dataset runs from "
+        f"{first_date:%Y-%b-%d} to {last_date:%Y-%b-%d}"
+    )
+
+    download_start = last_date + timedelta(days=1)
+
+    if download_start >= today:
+
+        logger.info(
+            f"{now()} Yesterday SST already downloaded. Exiting."
+        )
+
         return
 
-    # Read TMP dataset
-    with Dataset(file) as nc:
-        # Read time
-        timestamp = nc.variables['time'][:]
-        # Convert time to date
-        time = num2date(timestamp, nc.variables['time'].units)
-        # Read SST. Convert to Celsius
-        sst = nc.variables['analysed_sst'][:] 
+    logger.info(
+        f"{now()} Starting download from "
+        f"{download_start:%Y-%b-%d}"
+    )
 
-    os.remove(file) # Delete temporal file
+    tmp_file = download_ostia(
+        config,
+        download_start,
+    )
 
-    # Convert to datetime
-    start, fin = cf2date(time[0]), cf2date(time[-1])
-    # Convert to string for logging
-    startstr, endstr = start.strftime('%Y-%b-%d'), fin.strftime('%Y-%b-%d')
-    logger.info(f'{now()} TMP dataset runs from {startstr} to {endstr}')
+    if tmp_file is None:
+        return
 
-    # Find out the difference [days] between latest date in local database
-    # and earliest date in the temporal NetCDF file just downloaded
-    DT = (start - end).days
-    logger.info(f'{now()} time difference between END of HISTORICAL and ' + \
-            f'START of TMP is {DT} day')
+    #
+    # Read downloaded dataset
+    #
+    with Dataset(tmp_file) as nc:
 
-    logger.info(f'{now()} Last HISTORICAL time index is {lastIndex}')
-    # Get start writing index
-    wrtstart = lastIndex + DT 
-    # Get end writing index
-    wrtend = wrtstart + len(time); 
-    logger.info(f'{now()} Write from {startstr} ({wrtstart}) to {endstr} ({wrtend})')
+        timestamp = nc.variables["time"][:]
 
-    with Dataset(fullpath, 'a') as nc:
-        logger.info(f'{now()} Writing time...')
-        nc.variables['time'][wrtstart:wrtend] = timestamp
-        logger.info(f'{now()} Writing SST...')
-        nc.variables['analysed_sst'][wrtstart:wrtend, :, :] = sst 
+        time = num2date(
+            timestamp,
+            nc.variables["time"].units,
+        )
 
-    logger.info(f'{now()} FINISHED...')
+        sst = nc.variables["analysed_sst"][:]
 
-    return
+    tmp_start = cf2date(time[0])
+    tmp_end = cf2date(time[-1])
 
-def configuration():
-    ''' Read configuration file '''
-    config = {}
-    with open('config', 'r') as f:
-        for line in f:
-            if line[0] == '!': continue
-            key, val = line.split()[0:2]
-            # Save to dictionary
-            config[key] = val
-    return config
+    logger.info(
+        f"{now()} TMP dataset runs from "
+        f"{tmp_start:%Y-%b-%d} to {tmp_end:%Y-%b-%d}"
+    )
 
-if __name__ == '__main__':
+    #
+    # Validate continuity
+    #
+    dt_days = (tmp_start - last_date).days
+
+    logger.info(
+        f"{now()} Time difference between "
+        f"END of HISTORICAL and START of TMP is "
+        f"{dt_days} day(s)"
+    )
+
+    if dt_days < 1:
+        raise RuntimeError(
+            "Downloaded dataset overlaps existing database "
+            f"(DT={dt_days})"
+        )
+
+    write_start = last_index + dt_days
+    write_end = write_start + len(time)
+
+    logger.info(
+        f"{now()} Writing from "
+        f"{tmp_start:%Y-%b-%d} ({write_start}) "
+        f"to "
+        f"{tmp_end:%Y-%b-%d} ({write_end})"
+    )
+
+    #
+    # Append new data
+    #
+    with Dataset(historical_file, "a") as nc:
+
+        logger.info(f"{now()} Writing time")
+
+        nc.variables["time"][
+            write_start:write_end
+        ] = timestamp
+
+        logger.info(f"{now()} Writing SST")
+
+        nc.variables["analysed_sst"][
+            write_start:write_end, :, :
+        ] = sst
+
+    #
+    # Delete temporary download only after successful append
+    #
+    tmp_file.unlink()
+
+    logger.info(f"{now()} FINISHED")
+
+
+if __name__ == "__main__":
     try:
         main()
+
     except Exception as e:
-        logger.error('ERROR: %s', e)
+        logger.exception(
+            f"{now()} Fatal error: {e}"
+        )

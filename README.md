@@ -3,6 +3,7 @@ This project is an **uWSGI-Nginx-Flask** (https://github.com/tiangolo/uwsgi-ngin
 
 ![image](https://github.com/IrishMarineInstitute/Marine-Heat-Waves/assets/58935004/96340e71-6575-4916-9659-6d99ccbe083b)
 
+# Add instructions on .env file!!!
 
 The source of SST data is the **Operational Sea Surface Temperature and Ice Analysis** run by Met Office and delivered by IFREMER (https://doi.org/10.48670/moi-00165). This is a global-coverage product. Therefore, with minimal changes in the code, this application should be adaptable to any area of interest. The application distributed with this repository has been applied to the Irish EEZ (46ºN 25ºW to 58ºN 5ºW).
 
